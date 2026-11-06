@@ -11,6 +11,21 @@ import {
   ArrowLeft, Sparkles, KeyRound, ShieldAlert, Coins, Vote, Globe2,
 } from "lucide-react";
 import Link from "next/link";
+import { decodeEventLog } from "viem";
+import { useAccount, useReadContract } from "wagmi";
+import { ConnectButton } from "@rainbow-me/rainbowkit";
+import { franchiseAbi, mockUSDCAbi, partyRegistryAbi, votingAbi } from "@/lib/chain/abis";
+import {
+  ACTIVE_CHAIN, HAS_TEST_FAUCET, SLATE_TAG, Scope, scopeBit, toUSDC,
+} from "@/lib/chain/config";
+import { CONTRACTS, txErrorMessage, useSendTx } from "@/hooks/use-chain";
+
+// Required on join: vote for the slate, pay dues, commit to norms.
+const REQUIRED = scopeBit(Scope.VotePresident) | scopeBit(Scope.AnnualDues) | scopeBit(Scope.NormCommit);
+const OPTIONAL =
+  scopeBit(Scope.Slashing) | scopeBit(Scope.DelegatedVote) | scopeBit(Scope.FollowAccount) |
+  scopeBit(Scope.DisputeResolverAssign) | scopeBit(Scope.AttendanceCommit);
+const YEAR = BigInt(365 * 24 * 60 * 60);
 
 const COLOR_OPTIONS = ["#10b981","#ef4444","#6366f1","#f59e0b","#ec4899","#06b6d4","#a855f7","#84cc16"];
 const EMOJI_OPTIONS = ["\u{1F3DB}\u{FE0F}","\u{1F33F}","\u{1F680}","\u{1F916}","\u{1F30D}","\u{1F4A1}","\u{1F525}","\u{1FA90}"];
@@ -29,11 +44,80 @@ export default function NewPartyPage() {
     "Vote for me as President\nSlash up to stake max for norm violation\nAuto-debit annual dues"
   );
   const [submitting, setSubmitting] = useState(false);
+  const [progress, setProgress] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const { address } = useAccount();
+  const send = useSendTx();
+  const founderFee = useReadContract({
+    address: CONTRACTS?.partyRegistry, abi: partyRegistryAbi, functionName: "founderFee",
+    query: { enabled: !!CONTRACTS },
+  });
+  const usdcBalance = useReadContract({
+    address: CONTRACTS?.usdc, abi: mockUSDCAbi, functionName: "balanceOf",
+    args: address ? [address] : undefined, query: { enabled: !!CONTRACTS && !!address },
+  });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!CONTRACTS || !address) return;
+    const C = CONTRACTS;
+    const chainId = ACTIVE_CHAIN.id;
+    const log = (line: string) => setProgress((p) => [...p, line]);
     setSubmitting(true);
-    setTimeout(() => router.push("/parties"), 1500);
+    setError(null);
+    setProgress([]);
+    try {
+      // Presentation metadata rides along onchain until IPFS pinning exists.
+      const metadata = "td:" + JSON.stringify({ tagline, emoji, color, scope: scope.split("\n").filter(Boolean) });
+      log("1/5 Founding the party (universal candidacy)");
+      const { receipt } = await send({
+        address: C.partyRegistry, abi: partyRegistryAbi, functionName: "createParty",
+        args: [name, description, metadata], value: founderFee.data ?? 0n, chainId,
+      });
+      let partyId: bigint | undefined;
+      for (const l of receipt.logs) {
+        try {
+          const ev = decodeEventLog({ abi: partyRegistryAbi, data: l.data, topics: l.topics });
+          if (ev.eventName === "PartyFounded") partyId = ev.args.partyId;
+        } catch {
+          // other contract's log
+        }
+      }
+      if (partyId === undefined) throw new Error("Party was created but its id could not be read.");
+
+      const dues = toUSDC(duesUSDC);
+      log(`2/5 Registering the franchise (party #${partyId})`);
+      await send({
+        address: C.franchise, abi: franchiseAbi, functionName: "registerFranchise",
+        args: [partyId, dues, toUSDC(slashingMaxUSDC), Math.round(delegatedVotingWeight * 10000), REQUIRED, OPTIONAL],
+        chainId,
+      });
+
+      log("3/5 Funding your own dues");
+      if (dues > 0n) {
+        if ((usdcBalance.data ?? 0n) < dues) {
+          if (!HAS_TEST_FAUCET) throw new Error("Not enough USDC to pay your own dues.");
+          await send({ address: C.usdc, abi: mockUSDCAbi, functionName: "mint", args: [address, toUSDC(1000)], chainId });
+        }
+        await send({ address: C.usdc, abi: mockUSDCAbi, functionName: "approve", args: [C.franchise, dues], chainId });
+      }
+
+      log("4/5 Granting your own franchise as founding member");
+      await send({
+        address: C.franchise, abi: franchiseAbi, functionName: "grantFranchise",
+        args: [partyId, REQUIRED | scopeBit(Scope.FollowAccount)], chainId,
+      });
+
+      log("5/5 Opening the founding slate vote");
+      await send({
+        address: C.voting, abi: votingAbi, functionName: "createProposal",
+        args: [partyId, "Ratify the founding slate", SLATE_TAG, YEAR], chainId,
+      });
+      router.push(`/parties/${partyId}`);
+    } catch (err) {
+      setError(txErrorMessage(err));
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -169,14 +253,31 @@ export default function NewPartyPage() {
           </CardContent>
         </Card>
 
-        <Button
-          type="submit" disabled={submitting || !name || !description}
-          className="w-full gap-2" style={{ backgroundColor: color }} size="lg"
-        >
-          {submitting ? (
-            <><Sparkles className="h-4 w-4 animate-pulse" />Registering party onchain...</>
-          ) : <>Found {name || "Your Party"}</>}
-        </Button>
+        {!CONTRACTS ? (
+          <p className="text-sm text-amber-500 text-center">
+            Party contracts are not deployed on {ACTIVE_CHAIN.name} yet, so founding is switched off.
+          </p>
+        ) : !address ? (
+          <div className="flex flex-col items-center gap-3">
+            <p className="text-sm text-muted-foreground">Founding a party is signed by your wallet.</p>
+            <ConnectButton showBalance={false} />
+          </div>
+        ) : (
+          <Button
+            type="submit" disabled={submitting || !name || !description}
+            className="w-full gap-2" style={{ backgroundColor: color }} size="lg"
+          >
+            {submitting ? (
+              <><Sparkles className="h-4 w-4 animate-pulse" />Registering party onchain, confirm each step in your wallet</>
+            ) : <>Found {name || "Your Party"}</>}
+          </Button>
+        )}
+        {progress.length > 0 && (
+          <ul className="text-xs text-muted-foreground space-y-1">
+            {progress.map((line) => <li key={line}>{line}</li>)}
+          </ul>
+        )}
+        {error && <p className="text-xs text-red-500 text-center break-words">{error}</p>}
       </form>
     </div>
   );

@@ -3,7 +3,11 @@
   "scripts": {
     "compile": "hardhat compile",
     "test": "hardhat test",
-    "deploy:sepolia": "hardhat run scripts/deploy.ts --network baseSepolia"
+    "deploy:sepolia": "hardhat run scripts/deploy.ts --network baseSepolia",
+    "node": "hardhat node",
+    "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
+    "e2e:local": "hardhat run scripts/e2e-join.ts --network localhost",
+    "export-abis": "node scripts/export-abis.mjs"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "^4.0.0",

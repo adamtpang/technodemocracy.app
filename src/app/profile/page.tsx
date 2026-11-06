@@ -1,6 +1,5 @@
 "use client";
 
-import { getPartyById } from "@/lib/mock-data";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,10 +13,33 @@ import {
 import Link from "next/link";
 import { useState } from "react";
 import { ConnectButton } from "@rainbow-me/rainbowkit";
+import { franchiseAbi } from "@/lib/chain/abis";
+import { ACTIVE_CHAIN } from "@/lib/chain/config";
+import { CONTRACTS, txErrorMessage, useSendTx } from "@/hooks/use-chain";
 
 export default function ProfilePage() {
-  const { address, isConnected, isDemo, grants, nfts } = useCurrentUser();
+  const { address, isConnected, isDemo, isOnchain, grants, nfts, partyById } = useCurrentUser();
   const [copied, setCopied] = useState(false);
+  const send = useSendTx();
+  const [revoking, setRevoking] = useState<number | null>(null);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
+
+  const revoke = async (partyId: number) => {
+    if (!isOnchain || !CONTRACTS) return;
+    setRevokeError(null);
+    setRevoking(partyId);
+    try {
+      await send({
+        address: CONTRACTS.franchise, abi: franchiseAbi, functionName: "revokeFranchise",
+        args: [BigInt(partyId)], chainId: ACTIVE_CHAIN.id,
+      });
+    } catch (e) {
+      setRevokeError(txErrorMessage(e));
+    } finally {
+      setRevoking(null);
+    }
+  };
+  const explorer = ACTIVE_CHAIN.blockExplorers?.default.url;
 
   const copyAddress = () => {
     navigator.clipboard.writeText(address);
@@ -69,9 +91,11 @@ export default function ProfilePage() {
             <button onClick={copyAddress} className="text-muted-foreground hover:text-foreground">
               {copied ? <CheckCircle2 className="h-4 w-4 text-green-400" /> : <Copy className="h-4 w-4" />}
             </button>
-            <a href={`https://sepolia.basescan.org/address/${address}`} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground">
-              <ExternalLink className="h-4 w-4" />
-            </a>
+            {explorer && (
+              <a href={`${explorer}/address/${address}`} target="_blank" rel="noopener noreferrer" className="text-muted-foreground hover:text-foreground">
+                <ExternalLink className="h-4 w-4" />
+              </a>
+            )}
           </div>
           <div className="grid grid-cols-3 gap-3 text-center text-xs">
             <div className="rounded border bg-muted/30 py-2">
@@ -109,7 +133,7 @@ export default function ProfilePage() {
             </div>
           ) : (
             grants.map((grant) => {
-              const party = getPartyById(grant.partyId);
+              const party = partyById(grant.partyId);
               if (!party) return null;
               return (
                 <div key={grant.partyId} className="rounded-lg border-2 p-4" style={{ borderColor: party.color + "40" }}>
@@ -161,15 +185,23 @@ export default function ProfilePage() {
                     </ul>
                   </details>
 
-                  <Button variant="ghost" size="sm" className="gap-2 mt-3 text-muted-foreground hover:text-destructive">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="gap-2 mt-3 text-muted-foreground hover:text-destructive"
+                    disabled={!isOnchain || revoking !== null}
+                    title={isOnchain ? "Sends revokeFranchise onchain" : "Connect a wallet to revoke"}
+                    onClick={() => revoke(grant.partyId)}
+                  >
                     <LogOut className="h-3 w-3" />
-                    Revoke Franchise
+                    {revoking === grant.partyId ? "Revoking, confirm in wallet" : "Revoke Franchise"}
                   </Button>
                 </div>
               );
             })
           )}
 
+          {revokeError && <p className="text-xs text-red-500 text-center">{revokeError}</p>}
           <Link href="/parties" className="block text-center text-xs text-muted-foreground hover:text-foreground pt-2">
             + Grant a franchise to another party
           </Link>
@@ -193,18 +225,18 @@ export default function ProfilePage() {
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 justify-items-center">
               {nfts.map((nft) => {
-                const party = getPartyById(nft.partyId);
+                const party = partyById(nft.partyId);
                 if (!party) return null;
                 return (
                   <Link
                     key={nft.tokenId}
-                    href={`/parties/${nft.partyId}/proposals/${nft.proposalId}`}
+                    href={isOnchain ? `/parties/${nft.partyId}` : `/parties/${nft.partyId}/proposals/${nft.proposalId}`}
                     className="block hover:scale-105 transition-transform"
                   >
                     <IVotedCard
                       party={party}
                       tokenId={nft.tokenId}
-                      txHash={nft.txHash}
+                      txHash={nft.txHash || undefined}
                       voter={address}
                       size="sm"
                     />

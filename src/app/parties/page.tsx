@@ -6,18 +6,29 @@ import { PartyGrid } from "@/components/parties/party-grid";
 import { LegitimacyMeter } from "@/components/legitimacy/legitimacy-meter";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { Plus, Search } from "lucide-react";
+import { Plus, Search, Loader2 } from "lucide-react";
+import { useOnchainParties } from "@/hooks/use-chain";
+import { toPartyView } from "@/lib/chain/party-view";
+import { ACTIVE_CHAIN } from "@/lib/chain/config";
 
 type SortKey = "members" | "treasury" | "founded" | "alphabetical";
 
 export default function PartiesPage() {
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<SortKey>("members");
-  const totalVotes = getTotalOnchainVotes();
+  const chain = useOnchainParties();
+  const source = useMemo(
+    () => (chain.deployed ? chain.parties.map(toPartyView) : parties),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [chain.deployed, JSON.stringify(chain.parties, (_k, v) => (typeof v === "bigint" ? v.toString() : v))]
+  );
+  const totalVotes = chain.deployed
+    ? source.reduce((sum, p) => sum + p.memberCount, 0)
+    : getTotalOnchainVotes();
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let list = parties.filter(
+    let list = source.filter(
       (p) =>
         !q ||
         p.name.toLowerCase().includes(q) ||
@@ -35,7 +46,7 @@ export default function PartiesPage() {
       }
     });
     return list;
-  }, [query, sort]);
+  }, [query, sort, source]);
 
   return (
     <div className="container mx-auto px-4 py-8">
@@ -93,7 +104,17 @@ export default function PartiesPage() {
         </div>
       </div>
 
-      {filtered.length === 0 ? (
+      {!chain.deployed && (
+        <p className="mb-4 text-xs text-amber-500">
+          Demo data: contracts are not deployed on {ACTIVE_CHAIN.name} yet.
+        </p>
+      )}
+
+      {chain.isLoading ? (
+        <div className="py-16 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" /> Reading parties from {ACTIVE_CHAIN.name}
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="rounded-lg border border-dashed py-16 text-center">
           <p className="text-muted-foreground mb-4">
             No parties match &ldquo;{query}&rdquo;.

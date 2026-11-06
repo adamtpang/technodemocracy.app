@@ -22,20 +22,39 @@ import { JoinPartyModal } from "@/components/parties/join-party-modal";
 import { PostFeed } from "@/components/parties/post-feed";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { formatUSDC, shortenAddress } from "@/lib/utils";
+import { useOnchainParty } from "@/hooks/use-chain";
+import { toPartyView } from "@/lib/chain/party-view";
+import { ACTIVE_CHAIN } from "@/lib/chain/config";
 import {
   Crown, ArrowLeft, Plus, Vote, Settings, CalendarDays,
-  Sparkles, BadgeCheck,
+  Sparkles, BadgeCheck, Check, Loader2, AlertTriangle,
 } from "lucide-react";
 import Link from "next/link";
 
 export default function PartyDetailPage() {
   const params = useParams();
   const partyId = Number(params.id);
-  const party = getPartyById(partyId);
+  const chain = useOnchainParty(partyId);
   const [joinOpen, setJoinOpen] = useState(false);
   const { address } = useCurrentUser();
 
+  // Onchain parties are the source of truth once contracts are deployed.
+  // Without a deployment, fall back to the seeded demo profile and say so.
+  const party = chain.deployed
+    ? chain.party && chain.party.active
+      ? toPartyView(chain.party)
+      : undefined
+    : getPartyById(partyId);
+
+  if (chain.deployed && chain.isLoading) {
+    return (
+      <div className="container mx-auto px-4 py-24 max-w-2xl flex items-center justify-center gap-2 text-sm text-muted-foreground">
+        <Loader2 className="h-4 w-4 animate-spin" /> Reading party #{partyId} from {ACTIVE_CHAIN.name}
+      </div>
+    );
+  }
   if (!party) notFound();
+  const isMember = !!chain.me?.isMember;
 
   const social = getPartySocial(partyId);
   const proposals = getProposalsByParty(partyId);
@@ -48,8 +67,10 @@ export default function PartyDetailPage() {
   const pastProposals = proposals.filter((p) => p.status !== "active");
   const isPresident = party.president.toLowerCase() === address.toLowerCase();
 
+  // Raised = dues actually escrowed onchain (members x dues), not a projection.
+  const raisedUSDC = chain.deployed ? party.treasuryBalance : social?.fundingRaisedUSDC ?? 0;
   const fundingPct = social
-    ? Math.min(100, (social.fundingRaisedUSDC / social.fundingGoalUSDC) * 100)
+    ? Math.min(100, (raisedUSDC / social.fundingGoalUSDC) * 100)
     : 0;
 
   // Build hero gradient from party color.
@@ -124,7 +145,13 @@ export default function PartyDetailPage() {
               onClick={() => setJoinOpen(true)}
               style={{ backgroundColor: party.color, color: "white" }}
             >
-              Apply
+              {isMember ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <Check className="h-4 w-4" /> Member
+                </span>
+              ) : (
+                "Apply"
+              )}
             </Button>
             <Link href={`/parties/${party.id}/election`}>
               <Button size="sm" variant="outline" className="rounded-full gap-2">
@@ -141,6 +168,20 @@ export default function PartyDetailPage() {
               </Link>
             )}
           </div>
+
+          {!chain.deployed && (
+            <div className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs flex gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+              Demo profile. Contracts are not deployed on {ACTIVE_CHAIN.name} yet, so nothing here is onchain.
+            </div>
+          )}
+          {chain.deployed && (
+            <p className="mb-3 text-[11px] text-muted-foreground">
+              Onchain on {ACTIVE_CHAIN.name}: {party.memberCount.toLocaleString()} franchise grant
+              {party.memberCount === 1 ? "" : "s"}, {chain.slateVotes.toLocaleString()} slate vote
+              {chain.slateVotes === 1 ? "" : "s"}, president {shortenAddress(party.president)}.
+            </p>
+          )}
 
           {/* Social proof */}
           {social && (
@@ -168,11 +209,22 @@ export default function PartyDetailPage() {
                 ))}
               </div>
               <span className="text-xs text-muted-foreground">
-                {social.socialProofNames.join(", ")} and{" "}
-                <strong className="text-foreground">
-                  {party.memberCount.toLocaleString()}
-                </strong>{" "}
-                others
+                {chain.deployed ? (
+                  <>
+                    <strong className="text-foreground">
+                      {party.memberCount.toLocaleString()}
+                    </strong>{" "}
+                    member{party.memberCount === 1 ? " has" : "s have"} granted the franchise
+                  </>
+                ) : (
+                  <>
+                    {social.socialProofNames.join(", ")} and{" "}
+                    <strong className="text-foreground">
+                      {party.memberCount.toLocaleString()}
+                    </strong>{" "}
+                    others
+                  </>
+                )}
               </span>
             </div>
           )}
@@ -182,7 +234,7 @@ export default function PartyDetailPage() {
             <div className="mb-2">
               <div className="flex justify-between text-xs mb-1.5">
                 <span className="font-semibold">
-                  {formatUSDC(social.fundingRaisedUSDC).replace("$", "$")}{" "}
+                  {formatUSDC(raisedUSDC)}{" "}
                   /{" "}
                   {social.fundingGoalUSDC >= 1_000_000
                     ? `${(social.fundingGoalUSDC / 1_000_000).toFixed(1)}M`

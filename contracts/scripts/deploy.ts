@@ -10,24 +10,28 @@ const SEED_PARTIES = [
     description:
       "Founded by Bryan Johnson. Optimize the body, defeat aging, refuse death.",
     metadataCID: "ipfs://placeholder-dont-die",
+    dues: 100, slash: 100, bps: 0,
   },
   {
     name: "Mars Party",
     description:
       "Make humanity multiplanetary. Members commit time and capital to advancing space technology.",
     metadataCID: "ipfs://placeholder-mars",
+    dues: 250, slash: 250, bps: 1000,
   },
   {
     name: "Open-Source AI Party",
     description:
       "Models should be open. Weights should be free. Members fund OSS model training.",
     metadataCID: "ipfs://placeholder-oss-ai",
+    dues: 50, slash: 50, bps: 500,
   },
   {
     name: "Network State Party",
     description:
       "Build the cloud-first, land-second nation. Coordinate offline meetups, vote in censorship-resistant elections.",
     metadataCID: "ipfs://placeholder-network-state",
+    dues: 75, slash: 75, bps: 1500,
   },
 ];
 
@@ -136,10 +140,31 @@ async function main() {
   console.log("AccessGate:", accessGate);
 
   console.log("\nSeeding Balaji's example parties...");
+  // Scope bits mirror Franchise.Scope. Required: vote for the slate, pay
+  // annual dues, commit to norms. Everything else is opt-in on the consent screen.
+  const bit = (i: number) => 1n << BigInt(i);
+  const REQUIRED = bit(0) | bit(1) | bit(5); // VotePresident, AnnualDues, NormCommit
+  const OPTIONAL = bit(2) | bit(3) | bit(4) | bit(6) | bit(7);
+  const usdcC = await ethers.getContractAt("MockUSDC", usdc);
+  const YEAR = 365 * 24 * 60 * 60;
+
+  const slateProposals: Record<string, string> = {};
   for (const p of SEED_PARTIES) {
-    const tx = await pr.createParty(p.name, p.description, p.metadataCID);
-    await tx.wait();
-    console.log(`  Founded: ${p.name}`);
+    await (await pr.createParty(p.name, p.description, p.metadataCID)).wait();
+    const partyId = (await pr.partyCount()) - 1n;
+    const dues = BigInt(p.dues) * 1_000_000n;
+    await (
+      await fr.registerFranchise(partyId, dues, BigInt(p.slash) * 1_000_000n, p.bps, REQUIRED, OPTIONAL)
+    ).wait();
+    // The founder joins first so a member can open the slate proposal.
+    await (await usdcC.approve(franchise, dues)).wait();
+    await (await fr.grantFranchise(partyId, REQUIRED | bit(4))).wait();
+    await (
+      await vt.createProposal(partyId, "Ratify the founding slate", "slate", YEAR)
+    ).wait();
+    const proposalId = (await vt.proposalCount()) - 1n;
+    slateProposals[partyId.toString()] = proposalId.toString();
+    console.log(`  Founded: ${p.name} (party ${partyId}, slate proposal ${proposalId})`);
   }
 
   const addresses = {
@@ -150,12 +175,20 @@ async function main() {
       usdc, partyRegistry, normsRegistry, membershipNFT, franchise, cabinet,
       disputeResolver, ivotedNFT, voting, election, treasury, census, accessGate,
     },
+    slateProposals,
     deployedAt: new Date().toISOString(),
   };
 
   const out = path.join(__dirname, "..", "deployed-addresses.json");
   fs.writeFileSync(out, JSON.stringify(addresses, null, 2));
   console.log(`\nAddresses written to ${out}`);
+
+  // The frontend reads deployments keyed by chainId.
+  const feOut = path.join(__dirname, "..", "..", "src", "lib", "chain", "deployments.json");
+  const all = fs.existsSync(feOut) ? JSON.parse(fs.readFileSync(feOut, "utf8")) : {};
+  all[addresses.chainId] = addresses;
+  fs.writeFileSync(feOut, JSON.stringify(all, null, 2) + "\n");
+  console.log(`Frontend deployments updated: ${feOut}`);
 
   console.log("\n========== Deployment Summary ==========");
   for (const [k, v] of Object.entries(addresses.contracts)) {

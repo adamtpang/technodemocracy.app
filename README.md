@@ -2,17 +2,17 @@
 
 > _From magical internet money to magical internet votes._
 >
-> An implementation of Balaji Srinivasan's [technodemocracy spec](./transcript.md) — digital political parties with binding, scoped, OAuth-style franchise grants. Built on Base.
+> An implementation of Balaji Srinivasan's [technodemocracy spec](./transcript.md): digital political parties with binding, scoped, OAuth-style franchise grants. Built on Base.
 
 ## What it is
 
-Each "party" is a binding social smart contract. Joining grants the party president a **cryptographically scoped franchise** over your wallet — annual dues, slashable stake, delegated voting weight, follow-the-slate. Like Google OAuth, but for political parties.
+Each "party" is a binding social smart contract. Joining grants the party president a **cryptographically scoped franchise** over your wallet: annual dues, slashable stake, delegated voting weight, follow-the-slate. Like Google OAuth, but for political parties.
 
 - **Universal candidacy.** Any wallet may found a party.
 - **Universal franchise.** Any wallet may grant the franchise to any party.
 - **Streaming votes.** Every vote registers onchain the moment it's cast.
 - **Provably limited government.** The president can never exceed the slashing cap, the dues amount, or the registered delegated voting weight.
-- **Soulbound vote receipts.** Every vote mints an "I Voted" NFT — verifiable on Basescan, can't be sold.
+- **Soulbound vote receipts.** Every vote mints an "I Voted" NFT: verifiable on Basescan, can't be sold.
 - **Bidirectional with the real world.** NFT-gated doors, drones, and infrastructure.
 
 ## The 12-contract suite (`/contracts`)
@@ -70,19 +70,39 @@ pnpm compile
 pnpm test
 ```
 
+## Try the full flow locally (no wallet extension needed)
+
+```bash
+cd contracts && pnpm install && pnpm compile && pnpm node     # terminal 1: local chain
+cd contracts && pnpm deploy:local && pnpm e2e:local            # terminal 2: deploy + seed + self-test
+echo NEXT_PUBLIC_CHAIN=local > .env.local && pnpm dev          # terminal 3: app
+```
+
+Connect with **Local dev wallet** (Hardhat account #1), open a party, hit Apply:
+Follow, Fund (test USDC faucet + approve dues), Franchise (grant scopes, vote for
+the slate). Each step is a real transaction; the I Voted receipt is a real
+soulbound NFT with an onchain SVG. Revoke from your profile. Founding a party
+from `/parties/new` runs createParty, registerFranchise, founder join, and opens
+the slate vote.
+
+What is onchain: parties, presidents, member counts, franchise terms, grants,
+scopes, dues escrow, slate votes, I Voted receipts, revocation. What is still
+seeded demo content: posts, avatars, ideology vectors, events, the feed, the
+quiz, elections, the president dashboard.
+
 ## Deploy contracts (Base Sepolia)
 
 ```bash
 cd contracts
 cp ../.env.example ../.env  # set DEPLOYER_PRIVATE_KEY + BASE_SEPOLIA_RPC_URL
-pnpm deploy:sepolia
+pnpm deploy:sepolia   # also writes src/lib/chain/deployments.json
 ```
 
 Addresses are written to `contracts/deployed-addresses.json`.
 
 ## Sister project
 
-[interneta.world](https://interneta.world) — the network state.
+[interneta.world](https://interneta.world): the network state.
 
 ---
 
