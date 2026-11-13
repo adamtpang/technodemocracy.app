@@ -2,7 +2,7 @@
 
 > _From magical internet money to magical internet votes._
 >
-> An implementation of Balaji Srinivasan's [technodemocracy spec](./transcript.md): digital political parties with binding, scoped, OAuth-style franchise grants. Built on Base.
+> An implementation of Balaji Srinivasan's [technodemocracy spec](./SPEC.md): digital political parties with binding, scoped, OAuth-style franchise grants. Built on Base.
 
 ## What it is
 
@@ -34,7 +34,7 @@ Solidity 0.8.27, Cancun EVM, viaIR, OpenZeppelin v5.
 | **Census** | Soulbound proof-of-attendance / proof-of-residence stamps |
 | **AccessGate** | Bidirectional NFT-gated real-world access (Chainlink hook) |
 
-10 end-to-end Hardhat tests covering every flow from the transcript.
+10 end-to-end Hardhat tests covering every flow in the spec.
 
 ## Frontend (`/src`)
 
@@ -107,3 +107,7 @@ Addresses are written to `contracts/deployed-addresses.json`.
 ---
 
 _The financial crisis of 2008 motivated cryptocurrency. The political crisis of 2024 motivates technodemocracy._
+
+## License
+
+MIT. See [LICENSE](./LICENSE). Fork it, run your own party, send a pull request.
