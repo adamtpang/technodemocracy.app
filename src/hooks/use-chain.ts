@@ -32,7 +32,6 @@ type CallResult = { status: "success" | "failure"; result?: unknown; error?: Err
  * narrowed at each call site.
  */
 export function useMulticall(opts: { contracts: readonly LooseCall[]; query?: { enabled?: boolean } }) {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const r = useReadContracts(opts as any);
   return r as unknown as { data?: CallResult[]; isLoading: boolean; error: Error | null };
 }
@@ -289,7 +288,6 @@ export function useSendTx() {
   const queryClient = useQueryClient();
   return useCallback(
     async (params: SendParams): Promise<{ hash: `0x${string}`; receipt: TransactionReceipt }> => {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const hash = await writeContractAsync(params as any);
       const receipt = await client!.waitForTransactionReceipt({ hash });
       if (receipt.status !== "success") throw new Error("Transaction reverted onchain.");
